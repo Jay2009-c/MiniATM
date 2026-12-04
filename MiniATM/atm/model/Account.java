@@ -2,62 +2,68 @@ package atm.model;
 
 import atm.exceptions.InsufficientBalanceException;
 import atm.exceptions.InvalidAmountException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Vector;
 
 /**
  * Abstract base class for all accounts.
- * Concepts: class & object, constructors (overloaded), visibility control,
- * abstract class/method, interface implementation, final method,
- * static member, Vector, StringBuffer, synchronization.
+ * The transaction log is retained by CustomerStore between application runs.
  */
 public abstract class Account implements BankOperations {
 
-    // private -> hidden from outside (encapsulation)
+    private static final DateTimeFormatter TIMESTAMP =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final long accountNo;
     private final String accountHolderName;
-
-    // protected -> visible to subclasses and the same package
     protected double balance;
-
-    // Vector stores the transaction history (grows dynamically)
-    private final Vector<String> history = new Vector<>();
-
-    // static -> one copy shared by all objects
+    private final Vector<String> history;
     private static int totalAccounts = 0;
 
-    // Constructor 1
     public Account(long accountNo, String accountHolderName, double balance) {
-        this.accountNo = accountNo;
-        this.accountHolderName = accountHolderName;
-        this.balance = balance;
-        totalAccounts++;
-        history.add("Account opened with Rs. " + balance);
+        this(accountNo, accountHolderName, balance, null);
     }
 
-    // Constructor 2 (constructor overloading) - opens with zero balance
+    /** Restores an account with its existing transaction history. */
+    protected Account(long accountNo, String accountHolderName, double balance,
+            Vector<String> savedHistory) {
+        if (accountNo <= 0) {
+            throw new IllegalArgumentException("Account number must be greater than zero.");
+        }
+        if (accountHolderName == null || accountHolderName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Account holder name is required.");
+        }
+        this.accountNo = accountNo;
+        this.accountHolderName = accountHolderName.trim();
+        this.balance = balance;
+        this.history = savedHistory == null ? new Vector<String>() : new Vector<String>(savedHistory);
+        if (savedHistory == null || savedHistory.isEmpty()) {
+            record("ACCOUNT OPENED", balance);
+        }
+        totalAccounts++;
+    }
+
     public Account(long accountNo, String accountHolderName) {
         this(accountNo, accountHolderName, 0.0);
     }
 
-    // Abstract methods: every subclass MUST provide these
     public abstract String getAccountType();
-
     public abstract double getMinimumBalance();
 
-    // synchronized -> only one thread can change the balance at a time
     @Override
     public synchronized void deposit(double amount) throws InvalidAmountException {
-        if (amount <= 0) {
+        if (!Double.isFinite(amount) || amount <= 0) {
             throw new InvalidAmountException("Deposit amount must be greater than zero.");
         }
         balance += amount;
-        history.add("Deposited  Rs. " + amount + " | Balance: " + balance);
+        record("DEPOSIT", amount);
     }
 
     @Override
     public synchronized void withdraw(double amount)
             throws InvalidAmountException, InsufficientBalanceException {
-        if (amount <= 0) {
+        if (!Double.isFinite(amount) || amount <= 0) {
             throw new InvalidAmountException("Withdrawal amount must be greater than zero.");
         }
         double available = balance - getMinimumBalance();
@@ -67,10 +73,17 @@ public abstract class Account implements BankOperations {
                     amount - available);
         }
         balance -= amount;
-        history.add("Withdrawn  Rs. " + amount + " | Balance: " + balance);
+        record("WITHDRAWAL", amount);
     }
 
-    // final -> cannot be overridden, so the balance rule stays consistent
+    private void record(String type, double amount) {
+        String line = LocalDateTime.now().format(TIMESTAMP)
+                + " | " + type
+                + " | Amount: Rs. " + String.format("%.2f", amount)
+                + " | Balance: Rs. " + String.format("%.2f", balance);
+        history.add(line);
+    }
+
     @Override
     public final synchronized double getBalance() {
         return balance;
@@ -84,7 +97,6 @@ public abstract class Account implements BankOperations {
         return accountHolderName;
     }
 
-    /** Returns a copy of the transaction history (used by the GUI table). */
     public synchronized Vector<String> getHistory() {
         return new Vector<String>(history);
     }
@@ -93,26 +105,25 @@ public abstract class Account implements BankOperations {
         return totalAccounts;
     }
 
-    /** Builds the last few transactions using StringBuffer. */
-    public String getMiniStatement(int lastN) {
+    public synchronized String getMiniStatement(int lastN) {
         StringBuffer sb = new StringBuffer();
-        sb.append("------ MINI STATEMENT ------\n");
+        sb.append("MINI ATM  |  ACCOUNT STATEMENT\n");
         sb.append("Account No : ").append(accountNo).append('\n');
         sb.append("Holder     : ").append(accountHolderName).append('\n');
         sb.append("Type       : ").append(getAccountType()).append('\n');
-        sb.append("----------------------------\n");
-        int start = Math.max(0, history.size() - lastN);
+        sb.append("------------------------------------------------------------\n");
+        int start = Math.max(0, history.size() - Math.max(0, lastN));
         for (int i = start; i < history.size(); i++) {
             sb.append(i + 1).append(". ").append(history.get(i)).append('\n');
         }
-        sb.append("----------------------------\n");
-        sb.append("Current Balance: Rs. ").append(getBalance());
+        sb.append("------------------------------------------------------------\n");
+        sb.append("Available balance: Rs. ").append(String.format("%.2f", getBalance()));
         return sb.toString();
     }
 
     @Override
-    public String toString() {
+    public synchronized String toString() {
         return getAccountType() + " [" + accountNo + ", " + accountHolderName
-                + ", Rs. " + balance + "]";
+                + ", Rs. " + String.format("%.2f", balance) + "]";
     }
 }

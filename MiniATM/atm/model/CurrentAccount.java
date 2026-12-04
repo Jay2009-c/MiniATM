@@ -2,16 +2,27 @@ package atm.model;
 
 import atm.exceptions.InsufficientBalanceException;
 import atm.exceptions.InvalidAmountException;
+import java.util.Vector;
 
-/**
- * Hierarchical inheritance: SavingsAccount and CurrentAccount both extend Account.
- */
+/** Current account with no minimum-balance requirement. */
 public class CurrentAccount extends Account {
 
     private static final double PER_TRANSACTION_LIMIT = 50000.0;
 
     public CurrentAccount(long accountNo, String accountHolderName, double balance) {
         super(accountNo, accountHolderName, balance);
+        if (!Double.isFinite(balance) || balance < 0) {
+            throw new IllegalArgumentException("Opening balance cannot be negative.");
+        }
+    }
+
+    /** Constructor used when a previously saved customer signs in. */
+    public CurrentAccount(long accountNo, String accountHolderName, double balance,
+            Vector<String> history) {
+        super(accountNo, accountHolderName, balance, history);
+        if (!Double.isFinite(balance) || balance < 0) {
+            throw new IllegalArgumentException("Saved balance is invalid.");
+        }
     }
 
     @Override
@@ -21,7 +32,7 @@ public class CurrentAccount extends Account {
 
     @Override
     public double getMinimumBalance() {
-        return 0.0; // no minimum balance
+        return 0.0;
     }
 
     @Override

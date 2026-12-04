@@ -5,151 +5,186 @@ import atm.exceptions.InvalidAmountException;
 import atm.model.Account;
 import atm.model.CurrentAccount;
 import atm.model.SavingsAccount;
+import atm.service.CustomerStore;
+import atm.service.PinSecurity;
 import atm.service.TransactionTask;
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.Scanner;
 
-/**
- * Entry point of the Mini ATM.
- *
- * Run (from the MiniATM folder):
- *   javac -d out atm/exceptions/*.java atm/model/*.java atm/service/*.java atm/main/*.java
- *   java -cp out atm.main.ATMApp
- * or with command line arguments:
- *   java -cp out atm.main.ATMApp 1001 "Rahul Patil" 5000 1
- *   (account_no, holder_name, balance, type: 1 = Savings, 2 = Current)
- */
+/** Console entry point with the same persistent customer accounts as the GUI version. */
 public class ATMApp {
 
     public static void main(String[] args) {
-        Scanner sc = new Scanner(System.in);
-        Account account = null;
-
-        try {
-            // ---- Create the account (command line args OR keyboard input) ----
-            if (args.length >= 3) {
-                long accNo = Long.parseLong(args[0]);            // wrapper class: String -> long
-                String name = args[1];
-                double bal = Double.parseDouble(args[2]);        // wrapper class: String -> double
-                int type = (args.length >= 4) ? Integer.parseInt(args[3]) : 1;
-                account = createAccount(accNo, name, bal, type);
-            } else {
-                System.out.print("Enter account number      : ");
-                long accNo = Long.parseLong(sc.nextLine().trim());
-                System.out.print("Enter account holder name : ");
-                String name = sc.nextLine().trim();
-                System.out.print("Enter opening balance     : ");
-                double bal = Double.parseDouble(sc.nextLine().trim());
-                System.out.print("Account type (1-Savings, 2-Current): ");
-                int type = Integer.parseInt(sc.nextLine().trim());
-                account = createAccount(accNo, name, bal, type);
-            }
-        } catch (NumberFormatException e) {
-            System.out.println("Invalid number entered. Account not created.");
-            return;
-        } catch (InvalidAmountException e) {
-            System.out.println("Cannot create account: " + e.getMessage());
-            return;
-        }
-
-        System.out.println("\nWelcome, " + account.getAccountHolderName() + "!");
-        System.out.println("Created: " + account);
-
-        // ---- Menu loop ----
-        boolean running = true;
-        while (running) {
-            printMenu();
-            if (!sc.hasNextLine()) {
-                break;
-            }
-            String choice = sc.nextLine().trim();
-
-            try {
+        try (Scanner scanner = new Scanner(System.in)) {
+            CustomerStore store = new CustomerStore();
+            boolean running = true;
+            while (running) {
+                System.out.println("\n========== MINI ATM ==========");
+                System.out.println("1. Existing customer sign-in");
+                System.out.println("2. Open a new account");
+                System.out.println("3. Exit");
+                System.out.print("Choose option: ");
+                String choice = scanner.nextLine().trim();
                 switch (choice) {
                     case "1":
-                        System.out.println("Balance: Rs. " + account.getBalance());
+                        signIn(scanner, store);
                         break;
                     case "2":
-                        System.out.print("Enter amount to deposit: ");
-                        double dep = Double.valueOf(sc.nextLine().trim());
-                        account.deposit(dep);
-                        System.out.println("Deposited. New balance: Rs. " + account.getBalance());
+                        createAccount(scanner, store);
                         break;
                     case "3":
-                        System.out.print("Enter amount to withdraw: ");
-                        double wd = Double.valueOf(sc.nextLine().trim());
-                        account.withdraw(wd);
-                        System.out.println("Please collect cash. New balance: Rs. "
-                                + account.getBalance());
-                        break;
-                    case "4":
-                        System.out.println(account.getMiniStatement(5));
-                        break;
-                    case "5":
-                        concurrencyDemo(account);
-                        break;
-                    case "6":
                         running = false;
                         break;
                     default:
-                        System.out.println("Invalid choice. Try again.");
-                }
-            } catch (NumberFormatException e) {
-                System.out.println("Please enter a valid number.");
-            } catch (InvalidAmountException e) {
-                System.out.println("Invalid amount: " + e.getMessage());
-            } catch (InsufficientBalanceException e) {
-                System.out.println("Declined: " + e.getMessage()
-                        + " (short by Rs. " + e.getShortBy() + ")");
-            } finally {
-                // finally always runs, whether or not an exception occurred
-                if (running) {
-                    System.out.println("[Transaction processed]");
+                        System.out.println("Please choose 1, 2 or 3.");
                 }
             }
+            System.out.println("Thank you for using Mini ATM.");
+        } catch (IOException ex) {
+            System.out.println("Could not open the customer database: " + ex.getMessage());
         }
-
-        System.out.println("Thank you for using Mini ATM. Total accounts created: "
-                + Account.getTotalAccounts());
-        sc.close();
     }
 
-    // Polymorphism: returns Account, but the object is Savings or Current
-    private static Account createAccount(long accNo, String name, double bal, int type)
-            throws InvalidAmountException {
-        if (bal < 0) {
-            throw new InvalidAmountException("Opening balance cannot be negative.");
+    private static void signIn(Scanner scanner, CustomerStore store) {
+        char[] pin = new char[0];
+        try {
+            System.out.print("Account number: ");
+            long accountNo = Long.parseLong(scanner.nextLine().trim());
+            System.out.print("PIN: ");
+            pin = scanner.nextLine().trim().toCharArray();
+            Account account = store.authenticate(accountNo, pin);
+            if (account == null) {
+                System.out.println("Account number or PIN is incorrect.");
+                return;
+            }
+            System.out.println("\nWelcome back, " + account.getAccountHolderName() + "!");
+            accountMenu(scanner, store, account);
+        } catch (NumberFormatException ex) {
+            System.out.println("Enter a valid account number.");
+        } catch (IOException ex) {
+            System.out.println("Could not access the customer database: " + ex.getMessage());
+        } finally {
+            Arrays.fill(pin, '\0');
         }
-        if (type == 2) {
-            return new CurrentAccount(accNo, name, bal);
-        }
-        return new SavingsAccount(accNo, name, bal);
     }
 
-    private static void printMenu() {
-        System.out.println("\n===== MINI ATM =====");
-        System.out.println("1. Check Balance");
-        System.out.println("2. Deposit");
-        System.out.println("3. Withdraw");
-        System.out.println("4. Mini Statement");
-        System.out.println("5. Multithreading demo");
-        System.out.println("6. Exit");
-        System.out.print("Choose option: ");
+    private static void createAccount(Scanner scanner, CustomerStore store) {
+        char[] pin = new char[0];
+        char[] confirm = new char[0];
+        try {
+            System.out.print("New account number: ");
+            long accountNo = Long.parseLong(scanner.nextLine().trim());
+            System.out.print("Account holder name: ");
+            String name = scanner.nextLine().trim();
+            System.out.print("Opening balance (Rs.): ");
+            double balance = Double.parseDouble(scanner.nextLine().trim());
+            System.out.print("Account type (1-Savings, 2-Current): ");
+            int type = Integer.parseInt(scanner.nextLine().trim());
+            System.out.print("Create a 4-6 digit PIN: ");
+            pin = scanner.nextLine().trim().toCharArray();
+            System.out.print("Confirm PIN: ");
+            confirm = scanner.nextLine().trim().toCharArray();
+
+            if (!Arrays.equals(pin, confirm)) {
+                System.out.println("PIN entries do not match.");
+                return;
+            }
+            Account account;
+            if (type == 2) {
+                account = new CurrentAccount(accountNo, name, balance);
+            } else if (type == 1) {
+                account = new SavingsAccount(accountNo, name, balance);
+            } else {
+                System.out.println("Choose account type 1 or 2.");
+                return;
+            }
+            store.createCustomer(account, pin);
+            System.out.println("Account created and saved. Account number: " + accountNo);
+            accountMenu(scanner, store, account);
+        } catch (NumberFormatException ex) {
+            System.out.println("Account number, balance and account type must be valid numbers.");
+        } catch (InvalidAmountException | IllegalArgumentException ex) {
+            System.out.println("Could not create account: " + ex.getMessage());
+        } catch (IOException ex) {
+            System.out.println("Could not save the new account: " + ex.getMessage());
+        } finally {
+            Arrays.fill(pin, '\0');
+            Arrays.fill(confirm, '\0');
+        }
     }
 
-    /** Two threads deposit into the same account; synchronized keeps the total correct. */
+    private static void accountMenu(Scanner scanner, CustomerStore store, Account account) {
+        boolean signedIn = true;
+        while (signedIn) {
+            System.out.println("\n===== CUSTOMER MENU =====");
+            System.out.println("1. Check balance");
+            System.out.println("2. Deposit");
+            System.out.println("3. Withdraw");
+            System.out.println("4. Mini statement");
+            System.out.println("5. Multithreading demo");
+            System.out.println("6. Sign out");
+            System.out.print("Choose option: ");
+            String choice = scanner.nextLine().trim();
+            try {
+                switch (choice) {
+                    case "1":
+                        System.out.printf("Available balance: Rs. %.2f%n", account.getBalance());
+                        break;
+                    case "2":
+                        System.out.print("Amount to deposit: ");
+                        account.deposit(Double.parseDouble(scanner.nextLine().trim()));
+                        store.saveAccount(account);
+                        System.out.printf("Deposit saved. New balance: Rs. %.2f%n", account.getBalance());
+                        break;
+                    case "3":
+                        System.out.print("Amount to withdraw: ");
+                        account.withdraw(Double.parseDouble(scanner.nextLine().trim()));
+                        store.saveAccount(account);
+                        System.out.printf("Withdrawal saved. New balance: Rs. %.2f%n", account.getBalance());
+                        break;
+                    case "4":
+                        System.out.println(account.getMiniStatement(10));
+                        break;
+                    case "5":
+                        concurrencyDemo(account);
+                        store.saveAccount(account);
+                        System.out.println("Demo result and history saved.");
+                        break;
+                    case "6":
+                        signedIn = false;
+                        System.out.println("Signed out.");
+                        break;
+                    default:
+                        System.out.println("Invalid choice.");
+                }
+            } catch (NumberFormatException ex) {
+                System.out.println("Enter a valid number.");
+            } catch (InvalidAmountException ex) {
+                System.out.println("Invalid amount: " + ex.getMessage());
+            } catch (InsufficientBalanceException ex) {
+                System.out.println("Transaction declined: " + ex.getMessage());
+            } catch (IOException ex) {
+                System.out.println("The operation could not be saved: " + ex.getMessage());
+            }
+        }
+    }
+
+    /** Two threads deposit concurrently; synchronized account methods keep the balance safe. */
     private static void concurrencyDemo(Account account) {
         double before = account.getBalance();
-        Thread t1 = new Thread(new TransactionTask(account, 10, true, 1000), "Thread-A");
-        Thread t2 = new Thread(new TransactionTask(account, 10, true, 1000), "Thread-B");
-        t1.start();
-        t2.start();
+        Thread first = new Thread(new TransactionTask(account, 10, true, 10), "Thread-A");
+        Thread second = new Thread(new TransactionTask(account, 10, true, 10), "Thread-B");
+        first.start();
+        second.start();
         try {
-            t1.join();
-            t2.join();
-        } catch (InterruptedException e) {
-            System.out.println("Interrupted: " + e.getMessage());
+            first.join();
+            second.join();
+            System.out.printf("Expected balance: Rs. %.2f | Actual balance: Rs. %.2f%n",
+                    before + 200, account.getBalance());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            System.out.println("Concurrency demo was interrupted.");
         }
-        System.out.println("Expected balance: Rs. " + (before + 20000)
-                + " | Actual balance: Rs. " + account.getBalance());
     }
 }

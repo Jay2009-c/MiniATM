@@ -2,11 +2,9 @@ package atm.model;
 
 import atm.exceptions.InsufficientBalanceException;
 import atm.exceptions.InvalidAmountException;
+import java.util.Vector;
 
-/**
- * Single inheritance: SavingsAccount IS-A Account.
- * Concepts: super, method overriding, final constant, static method.
- */
+/** Savings account with a minimum balance and a per-withdrawal limit. */
 public class SavingsAccount extends Account {
 
     private static final double MIN_BALANCE = 500.0;
@@ -14,12 +12,17 @@ public class SavingsAccount extends Account {
 
     public SavingsAccount(long accountNo, String accountHolderName, double balance)
             throws InvalidAmountException {
-        super(accountNo, accountHolderName, validateOpening(balance)); // super() call
+        super(accountNo, accountHolderName, validateOpening(balance));
     }
 
-    // Runs before the object is created, so it must be static
+    /** Constructor used when a previously saved customer signs in. */
+    public SavingsAccount(long accountNo, String accountHolderName, double balance,
+            Vector<String> history) throws InvalidAmountException {
+        super(accountNo, accountHolderName, validateOpening(balance), history);
+    }
+
     private static double validateOpening(double balance) throws InvalidAmountException {
-        if (balance < MIN_BALANCE) {
+        if (!Double.isFinite(balance) || balance < MIN_BALANCE) {
             throw new InvalidAmountException(
                     "Savings account needs an opening balance of at least Rs. " + MIN_BALANCE);
         }
@@ -36,7 +39,6 @@ public class SavingsAccount extends Account {
         return MIN_BALANCE;
     }
 
-    // Method overriding: adds a limit, then reuses the parent's logic via super
     @Override
     public void withdraw(double amount)
             throws InvalidAmountException, InsufficientBalanceException {

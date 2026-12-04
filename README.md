@@ -11,5 +11,5 @@ java -cp out atm.gui.ATMGui
 
 Run this command for CLI version:
 ```bash
-java -cp out atm.main.ATMMain
+java -cp out atm.main.ATMApp
 ```

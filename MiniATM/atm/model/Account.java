@@ -47,6 +47,9 @@ public abstract class Account implements BankOperations {
     // synchronized -> only one thread can change the balance at a time
     @Override
     public synchronized void deposit(double amount) throws InvalidAmountException {
+        if (Double.isNaN(amount) || Double.isInfinite(amount)) {
+            throw new InvalidAmountException("Please enter a valid amount.");
+        }
         if (amount <= 0) {
             throw new InvalidAmountException("Deposit amount must be greater than zero.");
         }
@@ -57,6 +60,9 @@ public abstract class Account implements BankOperations {
     @Override
     public synchronized void withdraw(double amount)
             throws InvalidAmountException, InsufficientBalanceException {
+        if (Double.isNaN(amount) || Double.isInfinite(amount)) {
+            throw new InvalidAmountException("Please enter a valid amount.");
+        }
         if (amount <= 0) {
             throw new InvalidAmountException("Withdrawal amount must be greater than zero.");
         }

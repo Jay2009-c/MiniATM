@@ -1,13 +1,17 @@
 package atm.gui;
 
+import atm.service.AccountRepository;
+import atm.service.FileAccountRepository;
+import java.io.File;
 import javax.swing.SwingUtilities;
 
 /**
  * Entry point of the GUI version.
  *
- *   javac -d out atm/exceptions/*.java atm/model/*.java atm/service/*.java atm/gui/*.java atm/main/*.java
+ *   see README.txt for the compile and run commands
  *   java -cp out atm.gui.ATMGui
  *
+ * Customers are saved in the "data" folder next to where you run the program.
  * Swing components must be created on the Event Dispatch Thread (EDT),
  * so the first window is created inside invokeLater().
  */
@@ -16,7 +20,9 @@ public class ATMGui {
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
-                new CreateAccountFrame().setVisible(true);
+                Theme.install();
+                AccountRepository repository = new FileAccountRepository(new File("data"));
+                new LoginFrame(repository).setVisible(true);
             }
         });
     }

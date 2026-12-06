@@ -2,6 +2,7 @@ package atm.model;
 
 import atm.exceptions.InsufficientBalanceException;
 import atm.exceptions.InvalidAmountException;
+import atm.util.PinSecurity;
 import java.util.Vector;
 
 /**
@@ -19,8 +20,12 @@ public abstract class Account implements BankOperations {
     // protected -> visible to subclasses and the same package
     protected double balance;
 
-    // Vector stores the transaction history (grows dynamically)
-    private final Vector<String> history = new Vector<>();
+    // The customer's transaction history (grows dynamically)
+    private final Vector<Transaction> history = new Vector<Transaction>();
+
+    // Only the salted hash of the PIN is kept, never the PIN itself
+    private String pinSalt = "";
+    private String pinHash = "";
 
     // static -> one copy shared by all objects
     private static int totalAccounts = 0;
@@ -31,7 +36,7 @@ public abstract class Account implements BankOperations {
         this.accountHolderName = accountHolderName;
         this.balance = balance;
         totalAccounts++;
-        history.add("Account opened with Rs. " + balance);
+        history.add(new Transaction(Transaction.OPENING, balance, balance));
     }
 
     // Constructor 2 (constructor overloading) - opens with zero balance
@@ -47,22 +52,16 @@ public abstract class Account implements BankOperations {
     // synchronized -> only one thread can change the balance at a time
     @Override
     public synchronized void deposit(double amount) throws InvalidAmountException {
-        if (Double.isNaN(amount) || Double.isInfinite(amount)) {
-            throw new InvalidAmountException("Please enter a valid amount.");
-        }
         if (amount <= 0) {
             throw new InvalidAmountException("Deposit amount must be greater than zero.");
         }
         balance += amount;
-        history.add("Deposited  Rs. " + amount + " | Balance: " + balance);
+        history.add(new Transaction(Transaction.DEPOSIT, amount, balance));
     }
 
     @Override
     public synchronized void withdraw(double amount)
             throws InvalidAmountException, InsufficientBalanceException {
-        if (Double.isNaN(amount) || Double.isInfinite(amount)) {
-            throw new InvalidAmountException("Please enter a valid amount.");
-        }
         if (amount <= 0) {
             throw new InvalidAmountException("Withdrawal amount must be greater than zero.");
         }
@@ -73,7 +72,7 @@ public abstract class Account implements BankOperations {
                     amount - available);
         }
         balance -= amount;
-        history.add("Withdrawn  Rs. " + amount + " | Balance: " + balance);
+        history.add(new Transaction(Transaction.WITHDRAWAL, amount, balance));
     }
 
     // final -> cannot be overridden, so the balance rule stays consistent
@@ -90,29 +89,67 @@ public abstract class Account implements BankOperations {
         return accountHolderName;
     }
 
-    /** Returns a copy of the transaction history (used by the GUI table). */
-    public synchronized Vector<String> getHistory() {
-        return new Vector<String>(history);
-    }
-
     public static int getTotalAccounts() {
         return totalAccounts;
+    }
+
+    // ------------------------------------------------------------------ PIN
+
+    /** Sets a new PIN (stored as a salted hash). */
+    public void setPin(String pin) {
+        pinSalt = PinSecurity.newSalt();
+        pinHash = PinSecurity.hash(pinSalt, pin);
+    }
+
+    public boolean verifyPin(String pin) {
+        return !pinHash.isEmpty() && PinSecurity.matches(pinSalt, pinHash, pin);
+    }
+
+    /** Used when loading a saved customer: restores the stored salt and hash. */
+    public void loadPinHash(String salt, String hash) {
+        this.pinSalt = (salt == null) ? "" : salt;
+        this.pinHash = (hash == null) ? "" : hash;
+    }
+
+    public String getPinSalt() {
+        return pinSalt;
+    }
+
+    public String getPinHash() {
+        return pinHash;
+    }
+
+    // -------------------------------------------------------------- history
+
+    /** Returns a copy of the transaction history (used by the GUI table and the file saver). */
+    public synchronized Vector<Transaction> getHistory() {
+        return new Vector<Transaction>(history);
+    }
+
+    /** Replaces the history with the saved one when a customer is loaded from file. */
+    public synchronized void restoreHistory(Vector<Transaction> saved) {
+        history.clear();
+        history.addAll(saved);
     }
 
     /** Builds the last few transactions using StringBuffer. */
     public String getMiniStatement(int lastN) {
         StringBuffer sb = new StringBuffer();
-        sb.append("------ MINI STATEMENT ------\n");
+        sb.append("MINI STATEMENT\n");
         sb.append("Account No : ").append(accountNo).append('\n');
         sb.append("Holder     : ").append(accountHolderName).append('\n');
         sb.append("Type       : ").append(getAccountType()).append('\n');
-        sb.append("----------------------------\n");
-        int start = Math.max(0, history.size() - lastN);
-        for (int i = start; i < history.size(); i++) {
-            sb.append(i + 1).append(". ").append(history.get(i)).append('\n');
+        sb.append("----------------------------------------------------\n");
+        sb.append(String.format("%-17s %-10s %10s %12s", "Date & time", "Type", "Amount", "Balance"));
+        sb.append('\n');
+        sb.append("----------------------------------------------------\n");
+        Vector<Transaction> copy = getHistory();
+        int start = Math.max(0, copy.size() - lastN);
+        for (int i = start; i < copy.size(); i++) {
+            sb.append(copy.get(i).toStatementLine()).append('\n');
         }
-        sb.append("----------------------------\n");
-        sb.append("Current Balance: Rs. ").append(getBalance());
+        sb.append("----------------------------------------------------\n");
+        sb.append(String.format("Current balance: Rs. %.2f", getBalance()));
         return sb.toString();
     }
 

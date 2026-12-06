@@ -1,3 +1,5 @@
+MiniATM is MVP ATM machine software which implements working of actual ATM machine from an overview and applies robust account and transaction handling
+
 After extracting/pulling the contents from zip or git-pull, from the MiniATM folder, run commands:
 
 ```bash
